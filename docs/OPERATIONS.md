@@ -235,7 +235,7 @@ _Add newest entries at the top._
 
 | Date | Summary | Commit |
 |------|---------|--------|
-| 2026-05-09 | **Created this operations doc** — full architecture, rollback table, CI notes, parlay/API/subscription behavior. **No app code changed** in this step (documentation only). | _(after commit)_ |
+| 2026-05-09 | **Created this operations doc** — full architecture, rollback table, CI notes, parlay/API/subscription behavior. **No app code changed** in this step (documentation only). | `17de83e` |
 
 ---
 
