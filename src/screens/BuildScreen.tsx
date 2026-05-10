@@ -15,7 +15,6 @@ import {Sport, PlayerOption, PropOption, ParlayLeg} from '../data/types';
 import {normalizeParlayMatchup} from '../utils/parlayMatchup';
 import {API} from '../api/tiltAPI';
 import {useParlay} from '../context/ParlayContext';
-import {parseTiltScore} from '../utils/tiltScore';
 import {resolveDisplayTiltScore} from '../utils/normalizeTiltApi';
 import TiltGauge from '../components/TiltGauge';
 
