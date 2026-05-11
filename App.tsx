@@ -1,13 +1,29 @@
-import React, {useEffect, useState} from 'react';
-import {View, ActivityIndicator, StyleSheet, StatusBar} from 'react-native';
+import React, {useCallback, useEffect, useState} from 'react';
+import {
+  View,
+  Text,
+  ActivityIndicator,
+  StyleSheet,
+  StatusBar,
+  TouchableOpacity,
+} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {NavigationContainer, DarkTheme} from '@react-navigation/native';
 import {Colors} from './src/theme/colors';
+import {Typography} from './src/theme/typography';
 import {SportProvider} from './src/context/SportContext';
 import {ParlayProvider} from './src/context/ParlayContext';
 import {SubscriptionProvider} from './src/context/SubscriptionContext';
 import {SubscriptionPaywallHost} from './src/components/SubscriptionPaywallHost';
+import {AuthProvider, useAuth} from './src/context/AuthContext';
 import BottomTabs from './src/navigation/BottomTabs';
+import AuthScreen from './src/screens/AuthScreen';
+import {
+  getBiometricLabel,
+  getBiometricType,
+  isBiometricEnabled,
+  promptBiometric,
+} from './src/services/biometric';
 
 const NavTheme = {
   ...DarkTheme,
@@ -20,21 +36,54 @@ const NavTheme = {
   },
 };
 
-export default function App() {
-  const [ready, setReady] = useState(false);
-  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
-  /** Set from Firebase after sign-in — drives grandfather list + Settings email. */
-  const [sessionEmail, setSessionEmail] = useState<string | null>(null);
+function AuthenticatedShell({children}: {children: React.ReactNode}) {
+  const {userId} = useAuth();
+  const [bioLocked, setBioLocked] = useState(false);
+  const [bioLabel, setBioLabel] = useState('');
+
+  const runBiometricGate = useCallback(async () => {
+    const type = await getBiometricType();
+    const enabled = await isBiometricEnabled();
+    if (type && enabled) {
+      setBioLabel(getBiometricLabel(type));
+      setBioLocked(true);
+      const ok = await promptBiometric('Unlock TBox2');
+      if (ok) setBioLocked(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      setReady(true);
-      // Firebase: onAuthStateChanged → setSessionUserId(user?.uid ?? null), setSessionEmail(user?.email ?? null).
-      setSessionUserId('local-dev-session');
-      // setSessionEmail('info@cigar187.com'); // optional: test VIP grandfather locally
-    }, 500);
-    return () => clearTimeout(t);
+    void runBiometricGate();
+  }, [userId, runBiometricGate]);
+
+  const retryBiometric = useCallback(async () => {
+    const ok = await promptBiometric('Unlock TBox2');
+    if (ok) setBioLocked(false);
   }, []);
+
+  if (bioLocked) {
+    return (
+      <View style={lockStyles.screen}>
+        <Text style={lockStyles.icon}>◇</Text>
+        <Text style={lockStyles.title}>TILTBOX</Text>
+        <Text style={lockStyles.subtitle}>
+          Tap to unlock with {bioLabel || 'biometrics'}
+        </Text>
+        <TouchableOpacity
+          style={lockStyles.unlockBtn}
+          onPress={retryBiometric}
+          activeOpacity={0.7}>
+          <Text style={lockStyles.unlockText}>UNLOCK</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return <>{children}</>;
+}
+
+function AppGate() {
+  const {ready, userId, userEmail, accountCreatedAt, signIn, signUp} = useAuth();
 
   if (!ready) {
     return (
@@ -44,14 +93,18 @@ export default function App() {
     );
   }
 
+  if (!userId) {
+    return <AuthScreen onSignIn={signIn} onSignUp={signUp} />;
+  }
+
   return (
-    <SafeAreaProvider>
-      <StatusBar barStyle="light-content" backgroundColor={Colors.background} />
+    <AuthenticatedShell>
       <SportProvider>
         <SubscriptionProvider
-          userId={sessionUserId}
-          userEmail={sessionEmail}
-          accountCreatedAt={null}>
+          key={userId}
+          userId={userId}
+          userEmail={userEmail}
+          accountCreatedAt={accountCreatedAt}>
           <ParlayProvider>
             <NavigationContainer theme={NavTheme}>
               <BottomTabs />
@@ -60,6 +113,17 @@ export default function App() {
           </ParlayProvider>
         </SubscriptionProvider>
       </SportProvider>
+    </AuthenticatedShell>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <StatusBar barStyle="light-content" backgroundColor={Colors.background} />
+      <AuthProvider>
+        <AppGate />
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }
@@ -70,5 +134,45 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+});
+
+const lockStyles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 40,
+  },
+  icon: {
+    fontSize: 48,
+    color: Colors.gold,
+    marginBottom: 16,
+  },
+  title: {
+    ...Typography.h1,
+    color: Colors.textPrimary,
+    fontSize: 28,
+    letterSpacing: 8,
+    marginBottom: 12,
+  },
+  subtitle: {
+    ...Typography.body,
+    color: Colors.textMuted,
+    fontSize: 14,
+    textAlign: 'center',
+    marginBottom: 32,
+  },
+  unlockBtn: {
+    backgroundColor: Colors.gold,
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 48,
+  },
+  unlockText: {
+    ...Typography.button,
+    color: Colors.background,
+    fontSize: 14,
   },
 });

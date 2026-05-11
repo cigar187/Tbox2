@@ -35,6 +35,8 @@ interface SubscriptionContextValue {
   /** Intro sheet after login (not used on Settings). */
   showIntroPaywall: boolean;
   dismissIntroPaywall: () => Promise<void>;
+  /** Open premium intro from Settings (“Upgrade”). */
+  openIntroPaywall: () => void;
   purchasePremium: () => Promise<void>;
   restore: () => Promise<void>;
   lastError: string | null;
@@ -173,6 +175,10 @@ export function SubscriptionProvider({
     setShowIntroPaywall(false);
   }, []);
 
+  const openIntroPaywall = useCallback(() => {
+    setShowIntroPaywall(true);
+  }, []);
+
   const clearError = useCallback(() => setLastError(null), []);
 
   const purchasePremium = useCallback(async () => {
@@ -219,10 +225,11 @@ export function SubscriptionProvider({
       isGrandfathered,
       userEmail,
       purchasesLoading: purchasesLoading || !introChecked,
-      purchasesConfigured: isPurchasesAvailable(),
+      purchasesConfigured,
       customerInfo,
       showIntroPaywall,
       dismissIntroPaywall,
+      openIntroPaywall,
       purchasePremium,
       restore,
       lastError,
@@ -235,9 +242,11 @@ export function SubscriptionProvider({
       userEmail,
       purchasesLoading,
       introChecked,
+      purchasesConfigured,
       customerInfo,
       showIntroPaywall,
       dismissIntroPaywall,
+      openIntroPaywall,
       purchasePremium,
       restore,
       lastError,

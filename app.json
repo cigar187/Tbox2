@@ -14,7 +14,16 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.cigar187.tbox2"
+      "bundleIdentifier": "com.cigar187.tbox2",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Use Face ID or Touch ID to unlock the app when you return.",
+        "LSApplicationQueriesSchemes": [
+          "draftkings",
+          "fanduel-sportsbook",
+          "hardrockbet",
+          "prizepicks"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {

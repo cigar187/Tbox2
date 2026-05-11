@@ -429,14 +429,13 @@ const styles = StyleSheet.create({
   statLabel: {
     ...Typography.statLabel,
     color: Colors.textMuted,
-    fontSize: 9,
-    marginBottom: Spacing.sm,
+    fontSize: 11,
+    letterSpacing: 1,
   },
   statValue: {
     ...Typography.mono,
     color: Colors.textPrimary,
-    fontSize: 20,
-    fontWeight: '500',
+    fontSize: 16,
   },
   statValueGold: {
     color: Colors.gold,

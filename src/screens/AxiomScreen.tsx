@@ -22,6 +22,13 @@ import {
 import {NHLAxiomResponse} from '../data/nhlTypes';
 import {NFLAxiomResponse} from '../data/nflTypes';
 import {formatMonthDay} from '../utils/dateTime';
+import {API} from '../api/tiltAPI';
+import {
+  nhlIntelRowMatchesTonight,
+  nhlTonightSlateFromBrain,
+  mergeNhlTonightSlates,
+  type NhlTonightSlate,
+} from '../utils/nhlTonightSlate';
 
 function fmtFixed(n: number | null | undefined, digits: number): string {
   if (n == null || typeof n !== 'number' || Number.isNaN(n)) {
@@ -35,7 +42,12 @@ function txt(s: string | null | undefined, fallback = '—'): string {
   return s;
 }
 
-const TABS: Sport[] = ['MLB', 'NHL', 'NFL', 'SOCCER'];
+const TABS: {sport: Sport; label: string; live: boolean}[] = [
+  {sport: 'MLB' as Sport, label: 'MLB', live: true},
+  {sport: 'NHL' as Sport, label: 'NHL', live: true},
+  {sport: 'NFL' as Sport, label: 'NFL', live: false},
+  {sport: 'SOCCER' as Sport, label: 'SOCCER', live: false},
+];
 
 export default function AxiomScreen() {
   const {axiomSport, setAxiomSport} = useSport();
@@ -44,6 +56,12 @@ export default function AxiomScreen() {
   const [ranked, setRanked] = useState(0);
   const [mlbDate, setMlbDate] = useState('');
   const [nhl, setNhl] = useState<NHLAxiomResponse | null>(null);
+  const [nhlSlateBrain, setNhlSlateBrain] = useState<NhlTonightSlate>({
+    ok: false,
+    matchups: new Set(),
+    games: [],
+    brainError: 'Not loaded.',
+  });
   const [nfl, setNfl] = useState<NFLAxiomResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +83,12 @@ export default function AxiomScreen() {
       setRanked(0);
       setMlbDate('');
       setNhl(null);
+      setNhlSlateBrain({
+        ok: false,
+        matchups: new Set(),
+        games: [],
+        brainError: 'Not loaded.',
+      });
       setNfl(null);
 
       if (axiomSport === 'SOCCER') {
@@ -88,12 +112,23 @@ export default function AxiomScreen() {
       }
 
       if (axiomSport === 'NHL') {
-        const result = await getNHLPlayersToday();
+        const [intel, playersResult] = await Promise.all([
+          getNHLPlayersToday(),
+          API.getPlayers('NHL'),
+        ]);
         if (cancelled) return;
-        if (!result.fromFallback && result.data) {
-          setNhl(result.data);
+        console.log(
+          'BRAIN NHL PLAYERS:',
+          JSON.stringify(playersResult.data?.slice(0, 2)),
+        );
+        const brainSlate = nhlTonightSlateFromBrain(playersResult);
+        if (intel.data) {
+          setNhl(intel.data);
+          setNhlSlateBrain(mergeNhlTonightSlates(brainSlate, intel.data));
+          setError(null);
         } else {
-          setError(result.error ?? 'Could not load NHL data.');
+          setNhlSlateBrain(brainSlate);
+          setError(intel.error ?? 'Could not load NHL data.');
         }
         setLoading(false);
         return;
@@ -320,55 +355,102 @@ export default function AxiomScreen() {
       </ScrollView>
     );
   } else if (axiomSport === 'NHL' && nhl) {
-    const nhlGoalies = nhl.goalies ?? [];
-    const nhlSkaters = nhl.skaters ?? [];
+    const nhlGoalies = (nhl.goalies ?? []).filter(row =>
+      nhlIntelRowMatchesTonight(row.team, row.opponent, nhlSlateBrain),
+    );
+    const nhlSkaters = (nhl.skaters ?? []).filter(row =>
+      nhlIntelRowMatchesTonight(row.team, row.opponent, nhlSlateBrain),
+    );
+    const shownSignals = nhlGoalies.length + nhlSkaters.length;
+    const slateErr = nhlSlateBrain.brainError;
     body = (
       <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.tonightLabel}>Tonight · Build slate + tonight&apos;s Axiom games</Text>
+        {nhlSlateBrain.ok && nhlSlateBrain.games.length ? (
+          nhlSlateBrain.games.map(matchup => (
+            <Text key={matchup} style={styles.tonightGame}>
+              {matchup}
+            </Text>
+          ))
+        ) : !slateErr ? (
+          <Text style={styles.tonightError}>
+            No NHL games listed for tonight right now.
+          </Text>
+        ) : (
+          <Text style={styles.tonightError}>
+            Could not load tonight's schedule{slateErr ? ` (${slateErr})` : ''}.
+            Hiding stale game rows so games from other nights do not appear.
+          </Text>
+        )}
+
         <View style={styles.statsRow}>
           <View style={styles.stat}>
-            <Text style={styles.statVal}>{nhl.signalsToday}</Text>
-            <Text style={styles.statLab}>SIGNALS</Text>
+            <Text style={styles.statVal}>{shownSignals}</Text>
+            <Text style={styles.statLab}>SIGNALS · TONIGHT</Text>
           </View>
           <View style={styles.stat}>
-            <Text style={styles.statVal}>{nhl.totalRanked}</Text>
-            <Text style={styles.statLab}>RANKED</Text>
+            <Text style={styles.statVal}>{shownSignals}</Text>
+            <Text style={styles.statLab}>RANKED · TONIGHT</Text>
           </View>
           <View style={styles.stat}>
-            <Text style={[styles.statVal, styles.statValSmall]}>{nhl.date || '—'}</Text>
-            <Text style={styles.statLab}>DATE</Text>
+            <Text style={[styles.statVal, styles.statValSmall]}>
+              {formatMonthDay(new Date())}
+            </Text>
+            <Text style={styles.statLab}>YOUR DATE</Text>
           </View>
         </View>
+        <Text style={[styles.metric, {opacity: 0.75, marginBottom: Spacing.md}]}>
+          Axiom server date stamp: {nhl.date || '—'} (counts above are filtered to
+          tonight only)
+        </Text>
 
-        <Text style={styles.section}>GOALIES</Text>
-        {nhlGoalies.map((g, gi) => (
-          <View key={g.id ?? `g-${gi}`} style={styles.card}>
-            <Text style={styles.cardName}>{txt(g.name, 'Unknown')}</Text>
-            <Text style={styles.cardMeta}>
-              {txt(g.team)} vs {txt(g.opponent)} · SSSI {txt(g.sssiGrade)}
-            </Text>
-            <Text style={styles.metric}>
-              Proj saves {fmtFixed(g.projSaves, 1)} · GASI {fmtFixed(g.gasi, 1)} (
-              {txt(g.gasiGrade)})
+        {nhl?.dataStatus === 'processing' ? (
+          <View style={styles.nhlProcessingWrap}>
+            <Text style={[styles.emptyIcon, {fontSize: 36}]}>◈</Text>
+            <Text style={styles.emptyTitle}>SCORING IN PROGRESS</Text>
+            <Text style={styles.emptySub}>
+              Tonight's NHL intel is being processed.{'\n'}
+              Check back shortly.
             </Text>
           </View>
-        ))}
+        ) : (
+          <>
+            <Text style={styles.section}>GOALIES</Text>
+            {nhlGoalies.map((g, gi) => (
+              <View key={g.id ?? `g-${gi}`} style={styles.card}>
+                <Text style={styles.cardName}>{txt(g.name, 'Unknown')}</Text>
+                <Text style={styles.cardMeta}>
+                  {txt(g.team)} vs {txt(g.opponent)} · SSSI {txt(g.sssiGrade)}
+                </Text>
+                <Text style={styles.metric}>
+                  Proj saves {fmtFixed(g.projSaves, 1)} · GASI {fmtFixed(g.gasi, 1)}{' '}
+                  ({txt(g.gasiGrade)})
+                </Text>
+              </View>
+            ))}
 
-        <Text style={styles.section}>SKATERS</Text>
-        {nhlSkaters.map((sk, si) => (
-          <View key={sk.id ?? `sk-${si}`} style={styles.card}>
-            <Text style={styles.cardName}>{txt(sk.name, 'Unknown')}</Text>
-            <Text style={styles.cardMeta}>
-              {txt(sk.team)} vs {txt(sk.opponent)} · {txt(sk.position, '?')}
-            </Text>
-            <Text style={styles.metric}>
-              PTS {fmtFixed(sk.projPoints, 1)} / SOG {fmtFixed(sk.projShots, 1)} · PSSI{' '}
-              {txt(sk.pssiGrade)}
-            </Text>
-          </View>
-        ))}
+            <Text style={styles.section}>SKATERS</Text>
+            {nhlSkaters.map((sk, si) => (
+              <View key={sk.id ?? `sk-${si}`} style={styles.card}>
+                <Text style={styles.cardName}>{txt(sk.name, 'Unknown')}</Text>
+                <Text style={styles.cardMeta}>
+                  {txt(sk.team)} vs {txt(sk.opponent)} · {txt(sk.position, '?')}
+                </Text>
+                <Text style={styles.metric}>
+                  PTS {fmtFixed(sk.projPoints, 1)} / SOG {fmtFixed(sk.projShots, 1)} · PSSI{' '}
+                  {txt(sk.pssiGrade)}
+                </Text>
+              </View>
+            ))}
 
-        {nhlGoalies.length === 0 && nhlSkaters.length === 0 && (
-          <Text style={styles.emptySub}>No NHL players for this slate.</Text>
+            {nhlGoalies.length === 0 && nhlSkaters.length === 0 ? (
+              <Text style={styles.emptySub}>
+            {nhlSlateBrain.ok
+              ? 'No ranking rows from Axiom for these games yet—scores will fill in once the server matches tonight.'
+              : 'No NHL players to show after matching to tonight.'}
+              </Text>
+            ) : null}
+          </>
         )}
       </ScrollView>
     );
@@ -451,20 +533,26 @@ export default function AxiomScreen() {
         showsHorizontalScrollIndicator={false}
         style={styles.tabStripScroll}
         contentContainerStyle={styles.tabRow}>
-        {TABS.map(tab => {
-          const active = axiomSport === tab;
-          const tabAccent = getSportAccent(tab);
+        {TABS.map(({sport, label, live}) => {
+          const active = axiomSport === sport;
+          const tabAccent = getSportAccent(sport);
           return (
             <TouchableOpacity
-              key={tab}
+              key={sport}
               style={[
                 styles.tab,
                 active && {borderColor: tabAccent},
                 active && styles.tabActive,
               ]}
-              onPress={() => setAxiomSport(tab)}
+              onPress={() => setAxiomSport(sport)}
               activeOpacity={0.75}>
-              <Text style={[styles.tabText, active && {color: tabAccent}]}>{tab}</Text>
+              <View style={styles.tabInner}>
+                <Text
+                  style={[styles.tabText, active && {color: tabAccent}]}>
+                  {label}
+                </Text>
+                {live ? <Text style={styles.tabLive}>LIVE</Text> : null}
+              </View>
             </TouchableOpacity>
           );
         })}
@@ -523,6 +611,16 @@ const styles = StyleSheet.create({
   tabActive: {
     backgroundColor: Colors.cardSelectedGlow,
   },
+  tabInner: {
+    alignItems: 'center',
+    gap: 2,
+  },
+  tabLive: {
+    ...Typography.caption,
+    fontSize: 8,
+    letterSpacing: 1.2,
+    color: Colors.safe,
+  },
   tabText: {
     ...Typography.sportTab,
     color: Colors.textSecondary,
@@ -532,12 +630,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.base,
     paddingBottom: Spacing.xxxl,
   },
+  tonightLabel: {
+    ...Typography.caption,
+    color: Colors.gold,
+    letterSpacing: 2,
+    marginBottom: Spacing.sm,
+  },
+  tonightGame: {
+    ...Typography.body,
+    color: Colors.textPrimary,
+    marginBottom: Spacing.xs,
+    fontWeight: '600',
+  },
+  tonightError: {
+    ...Typography.caption,
+    color: Colors.textMuted,
+    marginBottom: Spacing.md,
+    lineHeight: 20,
+  },
   centered: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.xl,
     gap: Spacing.md,
+  },
+  nhlProcessingWrap: {
+    alignItems: 'center',
+    paddingVertical: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.lg,
+    gap: Spacing.sm,
   },
   loadingText: {
     ...Typography.caption,
@@ -581,11 +704,12 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: Colors.card,
-    borderWidth: BorderWidth.thin,
+    borderWidth: 1,
     borderColor: Colors.cardBorder,
-    borderRadius: Radius.md,
+    borderRadius: 12,
     padding: Spacing.base,
     marginBottom: Spacing.md,
+    paddingVertical: Spacing.lg,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -597,6 +721,8 @@ const styles = StyleSheet.create({
   playerName: {
     ...Typography.bodyBold,
     color: Colors.textPrimary,
+    fontSize: 17,
+    fontWeight: '600',
     flex: 1,
     marginRight: Spacing.xs,
   },
@@ -613,16 +739,17 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   signalText: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '600',
-    letterSpacing: 0.5,
+    letterSpacing: 0.8,
     textTransform: 'uppercase',
   },
   matchupLine: {
     ...Typography.caption,
     color: Colors.textSecondary,
+    fontSize: 12,
+    letterSpacing: 0.5,
     marginBottom: Spacing.xs,
-    lineHeight: 20,
   },
   platoonText: {
     ...Typography.caption,

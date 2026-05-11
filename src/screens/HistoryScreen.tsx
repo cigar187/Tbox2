@@ -10,7 +10,7 @@ import {
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Colors, getSportAccent} from '../theme/colors';
 import {Typography} from '../theme/typography';
-import {Spacing, Radius, BorderWidth} from '../theme/spacing';
+import {Spacing, Radius} from '../theme/spacing';
 import {useSport} from '../context/SportContext';
 import {useParlay} from '../context/ParlayContext';
 import {
@@ -20,6 +20,7 @@ import {
   PitcherWarning,
   BookShieldPitcher,
 } from '../api/axiomAPI';
+import {API} from '../api/tiltAPI';
 import {NHLAxiomResponse} from '../data/nhlTypes';
 import {formatShortDate} from '../utils/dateTime';
 import {
@@ -27,6 +28,13 @@ import {
   buildPropsFromWarning,
   isLegActive,
 } from '../utils/historyParlayBridge';
+import {
+  nhlIntelRowMatchesTonight,
+  nhlTonightSlateFromBrain,
+  mergeNhlTonightSlates,
+  type NhlTonightSlate,
+} from '../utils/nhlTonightSlate';
+
 
 type HistoryTab =
   | 'TREAD CAREFULLY'
@@ -69,7 +77,12 @@ export default function HistoryScreen() {
   const [refreshKey, setRefreshKey] = useState(0);
   /** Tap a warning card to show or hide Add to Parlay (same idea as Build). */
   const [expandedCard, setExpandedCard] = useState<string | null>(null);
-
+  const [nhlTonightSlate, setNhlTonightSlate] = useState<NhlTonightSlate>({
+    ok: false,
+    matchups: new Set(),
+    games: [],
+    brainError: 'Not loaded.',
+  });
   /** MLB warnings vs book shield need separate fetches; NHL uses one slate for both tabs. */
   const mlbFetchKey = axiomSport === 'MLB' && activeTab === 'BOOK SHIELD' ? 1 : 0;
 
@@ -103,13 +116,23 @@ export default function HistoryScreen() {
     } else if (axiomSport === 'NHL') {
       setWarnings([]);
       setBookShield([]);
-      const result = await getNHLPlayersToday();
-      if (result.data) {
-        setNhlFeed(result.data);
+      const [intel, playersResult] = await Promise.all([
+        getNHLPlayersToday(),
+        API.getPlayers('NHL'),
+      ]);
+      console.log(
+        'BRAIN NHL PLAYERS:',
+        JSON.stringify(playersResult.data?.slice(0, 2)),
+      );
+      const brainSlate = nhlTonightSlateFromBrain(playersResult);
+      if (intel.data) {
+        setNhlFeed(intel.data);
+        setNhlTonightSlate(mergeNhlTonightSlates(brainSlate, intel.data));
         setError(null);
       } else {
         setNhlFeed(null);
-        setError(result.error ?? 'Could not load NHL slate.');
+        setNhlTonightSlate(brainSlate);
+        setError(intel.error ?? 'Could not load NHL slate.');
       }
     } else {
       setNhlFeed(null);
@@ -132,6 +155,20 @@ export default function HistoryScreen() {
   const isMlb = axiomSport === 'MLB';
   const isNhl = axiomSport === 'NHL';
   const hasIntelFeed = isMlb || isNhl;
+
+  const nhlGoaliesTonight = React.useMemo(() => {
+    if (!isNhl || !nhlFeed) return [];
+    return (nhlFeed.goalies ?? []).filter(row =>
+      nhlIntelRowMatchesTonight(row.team, row.opponent, nhlTonightSlate),
+    );
+  }, [isNhl, nhlFeed, nhlTonightSlate]);
+
+  const nhlSkatersTonight = React.useMemo(() => {
+    if (!isNhl || !nhlFeed) return [];
+    return (nhlFeed.skaters ?? []).filter(row =>
+      nhlIntelRowMatchesTonight(row.team, row.opponent, nhlTonightSlate),
+    );
+  }, [isNhl, nhlFeed, nhlTonightSlate]);
 
   const tabs: HistoryTab[] = isMlb ? MLB_TABS : isNhl ? NHL_TABS : [];
 
@@ -221,89 +258,124 @@ export default function HistoryScreen() {
                 <Text style={[styles.retry, {color: accent}]}>TAP TO RETRY</Text>
               </TouchableOpacity>
             </View>
-          ) : activeTab === 'GOALIES' ? (
-            !nhlFeed || (nhlFeed.goalies?.length ?? 0) === 0 ? (
-              <View style={styles.center}>
-                <Text style={styles.emptyIcon}>◇</Text>
-                <Text style={styles.emptyText}>
-                  No goalies listed for this NHL slate.
-                </Text>
-              </View>
-            ) : (
-              <>
-                <Text style={styles.sectionLabel}>
-                  {nhlFeed.goalies.length} goalie
-                  {nhlFeed.goalies.length !== 1 ? 's' : ''} · signals{' '}
-                  {nhlFeed.signalsToday ?? 0}
-                </Text>
-                {nhlFeed.goalies.map((g, gi) => (
-                  <View
-                    key={g.id ?? `g-${gi}`}
-                    style={[styles.card, {borderLeftColor: accent}]}>
-                    <Text style={styles.pitcherName}>{txt(g.name, 'Unknown')}</Text>
-                    <Text style={styles.matchup}>
-                      {txt(g.team)} vs {txt(g.opponent)} · SSSI {txt(g.sssiGrade)}
-                    </Text>
-                    <Text style={styles.reason} numberOfLines={3}>
-                      {txt(g.signal, '—')}
-                    </Text>
-                    <View style={styles.statsRow}>
-                      <Text style={styles.statMini}>
-                        Proj saves {fmtFixed(g.projSaves, 1)}
-                      </Text>
-                      <Text style={styles.statMini}>
-                        GASI {fmtFixed(g.gasi, 1)} ({txt(g.gasiGrade)})
-                      </Text>
-                      <Text style={styles.statMini}>
-                        SSSI {fmtFixed(g.sssi, 1)}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-                <Text style={styles.footer}>
-                  NHL slate from Axiom · same data as the Axiom tab
-                </Text>
-              </>
-            )
-          ) : !nhlFeed || (nhlFeed.skaters?.length ?? 0) === 0 ? (
-            <View style={styles.center}>
-              <Text style={styles.emptyIcon}>◇</Text>
-              <Text style={styles.emptyText}>
-                No skaters listed for this NHL slate.
-              </Text>
-            </View>
           ) : (
             <>
-              <Text style={styles.sectionLabel}>
-                {nhlFeed.skaters.length} skater
-                {nhlFeed.skaters.length !== 1 ? 's' : ''} · ranked{' '}
-                {nhlFeed.totalRanked ?? 0}
-              </Text>
-              {nhlFeed.skaters.map((sk, si) => (
-                <View
-                  key={sk.id ?? `sk-${si}`}
-                  style={[styles.card, {borderLeftColor: accent}]}>
-                  <Text style={styles.pitcherName}>{txt(sk.name, 'Unknown')}</Text>
-                  <Text style={styles.matchup}>
-                    {txt(sk.team)} vs {txt(sk.opponent)} · {txt(sk.position, '?')}
+              <Text style={styles.sectionLabel}>Tonight (Build tab schedule)</Text>
+              {nhlTonightSlate.ok && nhlTonightSlate.games.length ? (
+                nhlTonightSlate.games.map(matchup => (
+                  <Text key={matchup} style={styles.tonightGameLine}>
+                    {matchup}
                   </Text>
-                  <Text style={styles.reason} numberOfLines={3}>
-                    {txt(sk.signal, '—')}
+                ))
+              ) : !nhlTonightSlate.brainError ? (
+                <Text style={styles.tonightErrorLine}>
+                  No NHL games listed for tonight.
+                </Text>
+              ) : (
+                <Text style={styles.tonightErrorLine}>
+                  Tonight's schedule could not load (
+                  {nhlTonightSlate.brainError ?? ''}). Showing no rows from other nights.
+                </Text>
+              )}
+
+              {nhlFeed?.dataStatus === 'processing' ? (
+                <View style={styles.center}>
+                  <Text style={styles.emptyIcon}>◈</Text>
+                  <Text style={styles.emptyText}>SCORING IN PROGRESS</Text>
+                  <Text style={styles.emptySub}>
+                    Tonight's NHL intel is being processed.{'\n'}
+                    Check back shortly.
                   </Text>
-                  <View style={styles.statsRow}>
-                    <Text style={styles.statMini}>
-                      PTS {fmtFixed(sk.projPoints, 1)} / SOG{' '}
-                      {fmtFixed(sk.projShots, 1)}
-                    </Text>
-                    <Text style={styles.statMini}>
-                      PSSI {txt(sk.pssiGrade)} · SSSI {txt(sk.sssiGrade)}
+                </View>
+              ) : activeTab === 'GOALIES' ? (
+                !nhlFeed || nhlGoaliesTonight.length === 0 ? (
+                  <View style={styles.center}>
+                    <Text style={styles.emptyIcon}>◇</Text>
+                    <Text style={styles.emptyText}>
+                      {nhlTonightSlate.ok
+                        ? "No goalies ranked for tonight's games yet."
+                        : 'No goalies listed for tonight.'}
                     </Text>
                   </View>
+                ) : (
+                  <>
+                    <Text style={styles.sectionLabel}>
+                      {nhlGoaliesTonight.length} goalie
+                      {nhlGoaliesTonight.length !== 1 ? 's' : ''} · tonight only
+                    </Text>
+                    {nhlGoaliesTonight.map((g, gi) => (
+                      <View
+                        key={g.id ?? `g-${gi}`}
+                        style={[styles.card, {borderLeftColor: accent}]}>
+                        <Text style={styles.pitcherName}>{txt(g.name, 'Unknown')}</Text>
+                        <Text style={styles.matchup}>
+                          {txt(g.team)} vs {txt(g.opponent)} · SSSI{' '}
+                          {txt(g.sssiGrade)}
+                        </Text>
+                        <Text style={styles.reason} numberOfLines={3}>
+                          {txt(g.signal, '—')}
+                        </Text>
+                        <View style={styles.statsRow}>
+                          <Text style={styles.statMini}>
+                            Proj saves {fmtFixed(g.projSaves, 1)}
+                          </Text>
+                          <Text style={styles.statMini}>
+                            GASI {fmtFixed(g.gasi, 1)} ({txt(g.gasiGrade)})
+                          </Text>
+                          <Text style={styles.statMini}>
+                            SSSI {fmtFixed(g.sssi, 1)}
+                          </Text>
+                        </View>
+                      </View>
+                    ))}
+                    <Text style={styles.footer}>
+                      Filtered to Build tab games · stale slates hidden
+                    </Text>
+                  </>
+                )
+              ) : !nhlFeed || nhlSkatersTonight.length === 0 ? (
+                <View style={styles.center}>
+                  <Text style={styles.emptyIcon}>◇</Text>
+                  <Text style={styles.emptyText}>
+                    {nhlTonightSlate.ok
+                      ? "No skaters ranked for tonight's games yet."
+                      : 'No skaters listed for tonight.'}
+                  </Text>
                 </View>
-              ))}
-              <Text style={styles.footer}>
-                NHL slate from Axiom · same data as the Axiom tab
-              </Text>
+              ) : (
+                <>
+                  <Text style={styles.sectionLabel}>
+                    {nhlSkatersTonight.length} skater
+                    {nhlSkatersTonight.length !== 1 ? 's' : ''} · tonight only
+                  </Text>
+                  {nhlSkatersTonight.map((sk, si) => (
+                    <View
+                      key={sk.id ?? `sk-${si}`}
+                      style={[styles.card, {borderLeftColor: accent}]}>
+                      <Text style={styles.pitcherName}>{txt(sk.name, 'Unknown')}</Text>
+                      <Text style={styles.matchup}>
+                        {txt(sk.team)} vs {txt(sk.opponent)} ·{' '}
+                        {txt(sk.position, '?')}
+                      </Text>
+                      <Text style={styles.reason} numberOfLines={3}>
+                        {txt(sk.signal, '—')}
+                      </Text>
+                      <View style={styles.statsRow}>
+                        <Text style={styles.statMini}>
+                          PTS {fmtFixed(sk.projPoints, 1)} / SOG{' '}
+                          {fmtFixed(sk.projShots, 1)}
+                        </Text>
+                        <Text style={styles.statMini}>
+                          PSSI {txt(sk.pssiGrade)} · SSSI {txt(sk.sssiGrade)}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                  <Text style={styles.footer}>
+                    Filtered to Build tab games · stale slates hidden
+                  </Text>
+                </>
+              )}
             </>
           )
         ) : activeTab === 'TREAD CAREFULLY' ? (
@@ -715,6 +787,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingHorizontal: Spacing.lg,
   },
+  emptySub: {
+    ...Typography.body,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 22,
+    paddingHorizontal: Spacing.lg,
+  },
   retry: {
     ...Typography.caption,
     marginTop: Spacing.sm,
@@ -725,14 +804,28 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
     letterSpacing: 1.5,
   },
+  tonightGameLine: {
+    ...Typography.body,
+    color: Colors.textSecondary,
+    marginBottom: Spacing.sm,
+    marginLeft: Spacing.sm,
+  },
+  tonightErrorLine: {
+    ...Typography.caption,
+    color: Colors.textMuted,
+    marginBottom: Spacing.md,
+    lineHeight: 20,
+    paddingHorizontal: Spacing.sm,
+  },
   card: {
     backgroundColor: Colors.card,
+    borderWidth: 1,
     borderColor: Colors.cardBorder,
-    borderWidth: BorderWidth.base,
     borderLeftWidth: 3,
-    borderRadius: Radius.md,
+    borderRadius: 12,
     padding: Spacing.base,
     marginBottom: Spacing.md,
+    paddingVertical: Spacing.lg,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -752,16 +845,15 @@ const styles = StyleSheet.create({
     minWidth: 72,
   },
   statLabel: {
-    ...Typography.caption,
+    ...Typography.statLabel,
     color: Colors.textMuted,
-    fontSize: 9,
-    letterSpacing: 0.6,
-    marginBottom: 2,
+    fontSize: 11,
+    letterSpacing: 1,
   },
   statValue: {
     ...Typography.mono,
     color: Colors.textPrimary,
-    fontSize: 13,
+    fontSize: 16,
   },
   expandedBlock: {
     borderTopWidth: 0.5,
@@ -866,6 +958,8 @@ const styles = StyleSheet.create({
   matchup: {
     ...Typography.caption,
     color: Colors.textSecondary,
+    fontSize: 12,
+    letterSpacing: 0.5,
     marginBottom: Spacing.xs,
   },
   reason: {

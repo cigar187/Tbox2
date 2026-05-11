@@ -18,6 +18,7 @@ import {Typography} from '../theme/typography';
 import {Spacing} from '../theme/spacing';
 import {useParlay} from '../context/ParlayContext';
 import ParlayLegCard from '../components/ParlayLegCard';
+import {BookLauncher} from '../components/BookLauncher';
 
 type TabParamList = {
   Home: undefined;
@@ -205,6 +206,7 @@ export default function ParlayScreen() {
                 </Text>
                 <View style={styles.reportDivider} />
                 <Text style={styles.reportRec}>{report.recommendation}</Text>
+                <BookLauncher grade={report.parlayGrade} />
               </LinearGradient>
             </View>
           ) : null}

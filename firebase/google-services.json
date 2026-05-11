@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "170764368213",
+    "project_id": "tiltbox-82384",
+    "storage_bucket": "tiltbox-82384.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:170764368213:android:859d2abd0bb34232c597dc",
+        "android_client_info": {
+          "package_name": "com.tiltbox.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCBNA7zr0qhs36c50Yw7o75_hy1aoN0BfU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

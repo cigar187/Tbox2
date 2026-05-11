@@ -378,6 +378,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: Spacing.base,
     marginBottom: Spacing.md,
+    paddingVertical: Spacing.lg,
   },
   playerHeader: {
     flexDirection: 'row',
@@ -398,6 +399,8 @@ const styles = StyleSheet.create({
   playerName: {
     ...Typography.bodyBold,
     color: Colors.textPrimary,
+    fontSize: 17,
+    fontWeight: '600',
   },
   playerTeam: {
     ...Typography.caption,

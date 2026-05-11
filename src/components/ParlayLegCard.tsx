@@ -72,8 +72,6 @@ export default function ParlayLegCard({
         )}
       </View>
 
-      <Text style={styles.tapHint}>TAP FOR THREAT PROFILE</Text>
-
       <View style={styles.divider} />
 
       <View style={styles.buttonRow}>
@@ -116,9 +114,11 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: Colors.card,
     borderWidth: 1,
+    borderColor: Colors.cardBorder,
     borderRadius: 12,
-    padding: Spacing.lg,
+    padding: Spacing.base,
     marginBottom: Spacing.md,
+    paddingVertical: Spacing.lg,
     position: 'relative',
   },
   removeBtn: {
@@ -178,12 +178,14 @@ const styles = StyleSheet.create({
     ...Typography.bodyBold,
     color: Colors.textPrimary,
     fontSize: 17,
+    fontWeight: '600',
   },
   matchup: {
     ...Typography.caption,
     color: Colors.textSecondary,
-    fontSize: 11,
-    marginTop: 2,
+    fontSize: 12,
+    letterSpacing: 0.5,
+    marginBottom: Spacing.xs,
   },
   propLabel: {
     ...Typography.caption,
@@ -208,13 +210,6 @@ const styles = StyleSheet.create({
   scoringText: {
     color: Colors.goldDim,
     fontSize: 18,
-  },
-  tapHint: {
-    ...Typography.caption,
-    color: Colors.textMuted,
-    fontSize: 10,
-    textAlign: 'center',
-    marginBottom: Spacing.sm,
   },
   divider: {
     height: 0.5,

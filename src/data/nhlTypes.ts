@@ -54,4 +54,6 @@ export interface NHLAxiomResponse {
   date: string;
   signalsToday: number;
   totalRanked: number;
+  dataStatus?: 'ready' | 'processing';
+  message?: string;
 }
